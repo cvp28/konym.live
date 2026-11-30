@@ -11,29 +11,54 @@ let WebglAddon;
 let CanvasAddon;
 let AttachAddon;
 
+const MSG_CTRL = 0x00;
+const MSG_TERM = 0x01;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
 async function ConnectToChat() {
 	SetTermVisible(true);
 
-	document.getElementById("loading-div").style.display = "";
+	$id("loading-div").style.display = "";
 
-	document.getElementById("xterm-css").rel = "stylesheet";
+	await LoadXtermStyles();
+
 	Terminal = await import("/frag/xterm-core");
 	FitAddon = await import("/frag/xterm-fit-addon");
 	WebglAddon = await import("/frag/xterm-webgl-addon");
 	CanvasAddon = await import("/frag/xterm-canvas-addon");
-	AttachAddon = await import("/frag/xterm-attach-addon");
+	//AttachAddon = await import("/frag/xterm-attach-addon");
 
-	document.getElementById("loading-div").style.display = "none";
+	$id("loading-div").style.display = "none";
 
 	ws = new WebSocket(`wss://${location.host}/chat-ws`);
-
-	ws.onerror = function (event) {
-		ws = null;
-		SetTermVisible(false);
-	}
-
+	ws.binaryType = "arraybuffer";
+	
 	ws.onopen = WsOpen;
+	ws.onerror = WsError;
 	ws.onclose = WsClose;
+
+	// Data from server gets dispatched based on its channel
+	ws.onmessage = event => {
+		const view = new Uint8Array(event.data);
+
+		if (view.length === 0) return;
+
+		const channel = view[0];
+		const payload = view.subarray(1);
+
+		switch (channel) {
+			case MSG_CTRL:
+				// just log the payload for debugging atm
+				console.log(JSON.parse(decoder.decode(payload)));
+				break;
+
+			case MSG_TERM:
+				term.write(decoder.decode(payload));
+				break;
+		}
+	}
 }
 
 function DisconnectFromChat() {
@@ -64,26 +89,70 @@ async function WsOpen(event) {
 	}
 
 	fit = new FitAddon.FitAddon();
-	attach = new AttachAddon.AttachAddon(ws);
-
 	term.loadAddon(fit);
-	term.loadAddon(attach);
+	
+	// User input comes across the term channel
+	term.onData(data => {
+		SendChannelFrame(ws, MSG_TERM, encoder.encode(data));
+	});
 
-	term.open(document.getElementById("terminal"));
+	term.open($id("terminal"));
 
 	// hide the cursor
 	term.write('\x1b[?25l');
 	term.focus();
 }
 
-function WsClose(event) {
-	Cleanup();
+function WsError(event) {
 	SetTermVisible(false);
+	ws.close(1000, "Chat websocket session error");
+}
+
+function WsClose(event) {
+	SetTermVisible(false);
+	Cleanup();
+}
+
+function MakeJsonPayload(obj) {
+	return encoder.encode(JSON.stringify(obj));
+}
+
+function SendChannelFrame(ws, channel, payload) {
+	const frame = new Uint8Array(1 + payload.length);
+
+	frame[0] = channel;
+	frame.set(payload, 1);
+
+	ws.send(frame);
+}
+
+function LoadXtermStyles() {
+	return new Promise((resolve, reject) => {
+		if ($id("xterm-css")) {
+			resolve()
+			return;
+		}
+
+		let link = document.createElement("link");
+
+		link.id = "xterm-css";
+		link.rel = "stylesheet";
+		link.href = "https://unpkg.com/@xterm/xterm/css/xterm.css";
+
+		document.head.appendChild(link);
+
+		link.onload = () => resolve(link);
+		link.onerror = () => reject(new Error("Failed to load xterm css"));
+	});
+}
+
+function UnloadXtermStyles() {
+	$id("xterm-css").remove();
 }
 
 function SetTermVisible(mode) {
-	document.getElementById("terminal").style.display = mode ? '' : 'none';
-	document.getElementById("connect-div").style.display = mode ? 'none' : '';
+	$id("terminal").toggleAttribute("hidden", !mode);
+	$id("connect-div").toggleAttribute("hidden", mode);
 }
 
 function Cleanup() {
@@ -91,6 +160,8 @@ function Cleanup() {
 	webgl?.dispose();
 	attach?.dispose();
 	term?.dispose();
+
+	UnloadXtermStyles();
 
 	fit = null;
 	webgl = null;

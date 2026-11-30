@@ -1,10 +1,8 @@
-﻿const audio = document.getElementById("audio-src");
-
-const name_marquee = document.getElementById("media-name");
-const list_modal = document.getElementById("mp-list-modal");
+﻿const audio = new Audio();
 
 // Just a list of paths with filenames for songs the user wants to hear in sequence.
 let playlist = [];
+
 let refresh_modal = true;
 let folder;
 let filename;
@@ -12,10 +10,32 @@ let filename;
 ClearDiscordActivity();
 InitMediaSession();
 
-audio.volume = document.getElementById("volume-slider").value;
+audio.volume = $id("volume-slider").value;
 
-document.getElementById("media-player").addEventListener("click", OnMp3Input);
-document.getElementById("media-player").addEventListener("input", OnMp3Input);
+audio.onloadedmetadata = function () {
+	$id("seek-slider").max = audio.duration;
+};
+
+// update seek bar
+audio.ontimeupdate = function () {
+	$id("seek-slider").value = audio.currentTime;
+};
+
+audio.onplaying = function () {
+	// This may trigger many many times but it will at least guarantee that the activity is reset on loop
+	SetDiscordActivity();
+};
+
+audio.onended = function () {
+	ClearDiscordActivity();
+
+	$id("seek-slider").value = 0;
+	audio.currentTime = 0;
+};
+
+$id("media-player").addEventListener("click", OnMp3Input);
+$id("media-player").addEventListener("input", OnMp3Input);
+$id("mp-list-modal").addEventListener("click", OnModalInput);
 
 function OnMp3Input(event) {
 	switch (event.target.dataset?.action) {
@@ -31,15 +51,54 @@ function OnMp3Input(event) {
 			ShowList();
 			break;
 
+		case "loop":
+			ToggleApplied(event.target);
+			break;
+
+		case "stop":
+			audio.pause();
+			audio.src = "";
+			audio.load();
+			SetMarquee("Select a track!");
+			break;
+
 		case "volume":
-			audio.volume = document.getElementById("volume-slider").value;
+			audio.volume = $id("volume-slider").value;
 			break;
 
 		case "seek":
-			audio.currentTime = document.getElementById("seek-slider").value;
+			audio.currentTime = $id("seek-slider").value;
+			break;
+	}
+}
 
-			if (!audio.paused)
-				SetDiscordActivity();
+function OnModalInput(event) {
+	const modal = $id("mp-list-modal");
+	const dialogDimensions = modal.getBoundingClientRect();
+
+	if (
+		event.clientX < dialogDimensions.left ||
+		event.clientX > dialogDimensions.right ||
+		event.clientY < dialogDimensions.top ||
+		event.clientY > dialogDimensions.bottom
+	) {
+		modal.close();
+		return;
+	}
+
+	console.log(event.target);
+
+	switch (event.target.dataset?.action) {
+		case "list-play":
+			ResetAndPlayMp3(event.target.getAttribute('data-path') + "\\" + event.target.innerHTML);
+			break;
+
+		case "list-pl-update":
+			UpdatePlaylistSelection(event);
+			break;
+
+		case "refresh-list":
+			modal.dispatchEvent(new Event('mp-list-show-event'))
 			break;
 	}
 }
@@ -47,49 +106,9 @@ function OnMp3Input(event) {
 function PlayPause() {
 	if (audio.paused) {
 		audio.play();
-		SetDiscordActivity();
 	}
 	else {
 		audio.pause();
-		ClearDiscordActivity();
-	}
-}
-
-function ShowList() {
-	list_modal.showModal();
-
-	if (refresh_modal) {
-		list_modal.dispatchEvent(new Event("mp-list-show-event"))
-		refresh_modal = false;
-	}
-}
-
-audio.onloadedmetadata = function () {
-	document.getElementById("seek-slider").max = audio.duration;
-};
-
-// update seek bar
-audio.ontimeupdate = function () {
-	document.getElementById("seek-slider").value = audio.currentTime;
-};
-
-audio.onended = function () {
-	ClearDiscordActivity();
-
-	document.getElementById("seek-slider").value = 0;
-	audio.currentTime = 0;
-};
-
-list_modal.onclick = function (e) {
-	const dialogDimensions = list_modal.getBoundingClientRect();
-
-	if (
-		e.clientX < dialogDimensions.left ||
-		e.clientX > dialogDimensions.right ||
-		e.clientY < dialogDimensions.top ||
-		e.clientY > dialogDimensions.bottom
-	) {
-		list_modal.close();
 	}
 }
 
@@ -103,18 +122,58 @@ async function PlayRandomMp3() {
 	ResetAndPlayMp3(path);
 }
 
+function ShowList() {
+	let modal = $id("mp-list-modal");
+
+	modal.showModal();
+
+	if (refresh_modal) {
+		modal.dispatchEvent(new Event("mp-list-show-event"))
+		refresh_modal = false;
+	}
+}
+
+function ToggleApplied(elem) {
+	elem.classList.toggle("applied");
+	audio.loop = elem.classList.contains("applied");
+}
+
+function ResetAndPlayMp3(path) {
+	// adding date.now to force the browser to always fetch the file from the origin server
+	audio.src = `${path}?t=${Date.now()}`;
+	audio.play();
+
+	let elems = path.split("\\");
+
+	filename = elems.pop();
+	folder = elems.join('\\');
+
+	SetMediaMetadata(filename);
+	SetMarquee(filename);
+	SetDiscordActivity();
+}
+
+function SetMarquee(text) {
+	let marquee = $id("media-name");
+
+	marquee.innerHTML = text;
+	marquee.style.animation = "none";
+	marquee.offsetHeight;
+	marquee.style.animation = "marquee 15s linear infinite";
+}
+
 function UpdatePlaylistSelection(event) {
 	const elem = event.target;
 
-	const data_type = elem.dataset.type;
+	const type = elem.dataset.type;
 
-	if (data_type === "folder") {
+	if (type === "folder") {
 		let cbs = elem.parentElement.parentElement.querySelectorAll("#mp3-pl-checkbox");
 
 		for (let cb of cbs)
 			cb.checked = elem.checked;
 	}
-	else if (data_type === "file") {
+	else if (type === "file") {
 		let cbs = elem.parentElement.parentElement.querySelectorAll("#mp3-pl-checkbox");
 
 		let check = true;
@@ -126,63 +185,56 @@ function UpdatePlaylistSelection(event) {
 	}
 }
 
-function ResetAndPlayMp3(path) {
-	// adding date.now to force the browser to always fetch the file from the origin server
-	audio.src = `${path}?t=${Date.now()}`;
-	audio.load();
-	audio.play();
-
-	let elems = path.split("\\");
-
-	filename = elems.pop();
-	folder = elems.join('\\');
-
-	SetMediaMetadata(filename);
-
-	name_marquee.innerHTML = filename;
-	name_marquee.style.animation = "none";
-	name_marquee.offsetHeight;
-	name_marquee.style.animation = "marquee 15s linear infinite";
-
-	SetDiscordActivity();
-}
-
 function InitMediaSession() {
 	if (!("mediaSession" in navigator)) return;
 
-	navigator.mediaSession.setActionHandler('play', () => {
-		audio.play();
-	});
+	let ms = navigator.mediaSession;
 
-	navigator.mediaSession.setActionHandler('pause', () => {
-		audio.pause();
-	});
+	ms.setActionHandler('play', () => audio.play());
+	ms.setActionHandler('pause', () => audio.pause());
+	ms.setActionHandler("nexttrack", () => PlayRandomMp3());
+	ms.setActionHandler("previoustrack", null);
 
-	navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+	ms.setActionHandler('seekbackward', (details) => {
 		// Fall back to a default value if no specific offset time is provided
 		const offset = details.seekOffset || 10;
 		audio.currentTime = Math.max(audio.currentTime - offset, 0);
 	});
 
-	navigator.mediaSession.setActionHandler('seekforward', (details) => {
+	ms.setActionHandler('seekforward', (details) => {
 		const offset = details.seekOffset || 10;
 		audio.currentTime = Math.min(audio.currentTime + offset, audio.duration);
 	});
 
-	navigator.mediaSession.setActionHandler("previoustrack", null);
-	navigator.mediaSession.setActionHandler("nexttrack", PlayRandomMp3);
-
 	audio.addEventListener('play', () => {
-		navigator.mediaSession.playbackState = 'playing';
+		ms.playbackState = 'playing';
+		SetDiscordActivity();
 	});
 
 	audio.addEventListener('pause', () => {
-		navigator.mediaSession.playbackState = 'paused';
+		ms.playbackState = 'paused';
+		ClearDiscordActivity();
 	});
 
 	audio.addEventListener('timeupdate', UpdatePositionState);
 	audio.addEventListener('ratechange', UpdatePositionState);
 	audio.addEventListener('durationchange', UpdatePositionState);
+}
+
+function UpdatePositionState() {
+	if ('setPositionState' in navigator.mediaSession) {
+		navigator.mediaSession.setPositionState({
+			duration: audio.duration || 0,
+			playbackRate: audio.playbackRate,
+			position: audio.currentTime
+		});
+	}
+}
+
+function SetMediaMetadata(filename) {
+	navigator.mediaSession.metadata = new MediaMetadata({
+		title: filename
+	});
 }
 
 function SetDiscordActivity() {
@@ -208,20 +260,4 @@ function ClearDiscordActivity() {
 		type: "SET_DISCORD_RPC",
 		payload: null
 	}, "*");
-}
-
-function UpdatePositionState() {
-	if ('setPositionState' in navigator.mediaSession) {
-		navigator.mediaSession.setPositionState({
-			duration: audio.duration || 0,
-			playbackRate: audio.playbackRate,
-			position: audio.currentTime
-		});
-	}
-}
-
-function SetMediaMetadata(filename) {
-	navigator.mediaSession.metadata = new MediaMetadata({
-		title: filename
-	});
 }

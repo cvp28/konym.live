@@ -1,71 +1,35 @@
-﻿
-<div class="flex-horiz fill-width flex-justify-center flex-align-center">
-	<button onclick="list_modal.dispatchEvent(new Event('mp-list-show-event'))">Refresh</button>
+﻿<div class="flex-horiz fill-width flex-justify-center">
+	<button data-action="refresh-list">Refresh</button>
 </div>
 
-<form id="mp3-form" method="dialog" class="flex-vert drag-disable">
-	@{
-		GenerateList(@".\wwwroot\mp3", true);
+@GenerateFolderView(@".\wwwroot\mp3", true)
 
-		string GenerateList(string p, bool Open)
+@code {
+	private RenderFragment GenerateFolderView(string p, bool Open) => __builder =>
 		{
 			var dirs = Directory.EnumerateDirectories(p);
-			var files = Directory.EnumerateFiles(p);
+			var files = Directory.EnumerateFiles(p, "*.mp3");
 
 			var info = new DirectoryInfo(p);
 
-			if (Open)
-			{
-				<details open>
-					<summary>
-						<input id="mp3-pl-checkbox" type="checkbox" data-type="folder" onchange="UpdatePlaylistSelection(event)" />
-						@info.Name
-					</summary>
-					@foreach (var dir in dirs)
-						@GenerateList(dir, false)
-					
-					<div class="flex-vert">
-					@foreach (var file in files)
-					{
-						@if (!file.EndsWith(".mp3"))
-							continue;
+			<details open="@Open">
+				<summary>
+					<!--<input id="mp3-pl-checkbox" type="checkbox" data-action="list-pl-update" data-type="folder" />-->
+					@info.Name
+				</summary>
 
-						// ResetAndPlayMp3('@file.Substring(9).Replace(@"\", @"\\")')
+				@foreach (var dir in dirs)
+					@GenerateFolderView(dir, false)
 
-						<div class="mp3-item flex-horiz" data-path="@file.Remove(0, 9)">
-							<input id="mp3-pl-checkbox" type="checkbox" data-type="file" onchange="UpdatePlaylistSelection(event)" />
-							<span onclick="ResetAndPlayMp3(event.target.parentElement.getAttribute('data-path'))">@Path.GetFileName(file)</span>
-						</div>
-					}
+				@foreach (var file in files)
+				{
+					<div class="mp3-item" data-action="list-play" data-path="@Path.GetDirectoryName(@file.Remove(0, 9))">@Path.GetFileName(file)</div>
+					<!--
+					<div class="mp3-item flex-horiz">
+						<input id="mp3-pl-checkbox" type="checkbox" data-action="list-pl-update" data-type="file" />
 					</div>
-				</details>
-			}
-			else
-			{
-				<details class="flex-vert">
-					<summary>
-						<input id="mp3-pl-checkbox" type="checkbox" data-type="folder" onchange="UpdatePlaylistSelection(event)" />
-						@info.Name
-					</summary>
-					@foreach (var dir in dirs)
-						@GenerateList(dir, false)
-					
-					<div class="flex-vert">
-					@foreach (var file in files)
-					{
-						@if (!file.EndsWith(".mp3"))
-							continue;
-
-						<div class="mp3-item flex-horiz" data-path="@file.Remove(0, 9)">
-							<input id="mp3-pl-checkbox" type="checkbox" data-type="file" onchange="UpdatePlaylistSelection(event)" />
-							<span onclick="ResetAndPlayMp3(event.target.parentElement.getAttribute('data-path'))">@Path.GetFileName(file)</span>
-						</div>
-					}
-					</div>
-				</details>
-			}
-
-			return string.Empty;
-		}
-	}
-</form>
+					-->
+				}
+			</details>
+		};
+}

@@ -10,10 +10,8 @@
 
 #content {
 	position: relative;
-	height: stretch;
-	width: stretch;
 
-	/* Just some bullshit to make the image appear idfk */
+	/* bullshit to make the image appear lol */
 	backdrop-filter: brightness(0%);
 }
 

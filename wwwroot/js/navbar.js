@@ -13,11 +13,9 @@
 			link.classList.remove('active');
 
 	});
-
-	const clipboard = document.getElementById("button-image");
-
-	clipboard.onclick = async function (event) {
-		await navigator.clipboard.writeText(`<a target="_blank" href="https://konym.live" title="To konym.live"><img style="width: 88px; height: 31px" src="https://konym.live/images/button.png" /></a>`);
-		alert("Copied button html!");
-	};
 });
+
+$id("button-image").onclick = async function(event) {
+	await navigator.clipboard.writeText(`<a target="_blank" href="https://konym.live" title="To konym.live"><img style="width: 88px; height: 31px" src="https://konym.live/images/button.png" /></a>`);
+	alert("Copied button html!");
+}

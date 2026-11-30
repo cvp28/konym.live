@@ -147,6 +147,8 @@ internal class ChatLayer : Layer
 				}
 
 				Globals.Hv2Instances[User].SignalExit();
+				Globals.Hv2Instances.Remove(User, out _);
+
 				DoChatMessage("System", $"{User} was kicked", Color24.Green, Color24.Yellow);
 				break;
 

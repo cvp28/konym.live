@@ -12,6 +12,11 @@
     <script src="/js/draggable.js" defer></script>
     <script src="/js/contextmenu.js" defer></script>
 
+    <!--Utility stuff that I'd rather live in the global scope-->
+    <script>
+        const $id = document.getElementById.bind(document);
+    </script>
+
     <!--Prevent blinding FUOC (Flash-of-unstyled-content)-->
     <style>
         html { background-color: black; }

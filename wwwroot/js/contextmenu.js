@@ -1,36 +1,25 @@
-﻿
-const root = document.getElementById("root");
-const menu = document.getElementById("context-menu");
-const player = document.getElementById("media-player");
-const chat = document.getElementById("chat-badge");
+﻿let ContextX, ContextY;
 
-var ContextX;
-var ContextY;
-
-root.addEventListener("contextmenu", function (event) {
+$id("root").addEventListener("contextmenu", function (event) {
     event.preventDefault();
 
     ContextX = event.pageX;
     ContextY = event.pageY;
 
-    menu.style.display = "flex";
+    let menu = $id("context-menu");
+
+    menu.removeAttribute("hidden");
     menu.style.left = ContextX + "px";
     menu.style.top = ContextY + "px";
 
-    document.addEventListener("click", HideMenuHandler);
+    document.addEventListener("click", function() {
+        menu.setAttribute("hidden", "");
+    },
+    { once: true });
 });
 
-function HideMenuHandler() {
-    menu.style.display = "none";
-    document.removeEventListener("click", HideMenuHandler)
-}
-
-function IsVisible(element) {
-    return element.style.display === "flex";
-}
-
 function Toggle(element) {
-    element.style.display = IsVisible(element) ? "none" : "flex";
+    element.toggleAttribute("hidden");
     element.style.left = ContextX + "px";
     element.style.top = ContextY + "px";
 }

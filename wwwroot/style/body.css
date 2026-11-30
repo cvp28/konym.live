@@ -121,8 +121,11 @@ body {
 	}
 }
 
+#active-users-container {
+	z-index: 999;
+}
+
 #active-users {
-	cursor: grab;
 	padding: 2px 20px 2px 20px;
 	gap: 20px;
 	font-family: Consolas;
@@ -130,7 +133,6 @@ body {
 	background: black;
 	border: 2px solid rgb(0, 255, 0, 0.7);
 	font-size: 0.8cqi;
-	z-index: 999;
 }
 
 #active-users span {
@@ -152,4 +154,17 @@ body {
 
 #spinning-globe:hover {
 	filter: drop-shadow(0 0 6px darkcyan) drop-shadow(0 0 6px darkcyan);
+}
+
+[hidden] {
+	display: none !important;
+}
+
+.draggable {
+	user-select: none;
+	touch-action: none;
+}
+
+.draggable:active {
+	cursor: grabbing;
 }

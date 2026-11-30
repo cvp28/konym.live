@@ -8,6 +8,8 @@ using konym.live.textmode.UI;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.HttpOverrides;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Spectre.Console;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -16,6 +18,8 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Utf8StringInterpolation;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -139,13 +143,12 @@ app.MapGet("/frag/xterm-attach-addon", () => Results.Redirect("https://esm.unpkg
 app.MapGet("/frag/xterm-webgl-addon", () => Results.Redirect("https://esm.unpkg.com/@xterm/addon-webgl/lib/addon-webgl.js"));
 app.MapGet("/frag/xterm-canvas-addon", () => Results.Redirect("https://esm.unpkg.com/@xterm/addon-canvas/lib/addon-canvas.js"));
 
+const byte MSG_CTRL = 0x00;
+const byte MSG_TERM = 0x01;
+
 app.Map("/chat-ws", async (HttpContext ctx) =>
 {
-	if (!ctx.WebSockets.IsWebSocketRequest)
-	{
-		ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
-		return;
-	}
+	if (!ctx.WebSockets.IsWebSocketRequest) return Results.BadRequest();
 
 	using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
 
@@ -169,58 +172,88 @@ app.Map("/chat-ws", async (HttpContext ctx) =>
 			try
 			{
 				recv = await socket.ReceiveAsync(new(InputBuffer), InputTaskCanceller.Token);
+
+				if (recv.MessageType == WebSocketMessageType.Close)
+					return;
 			}
 			catch (OperationCanceledException)
 			{
 				return;
 			}
 
-			var rcvd = Encoding.UTF8.GetString(InputBuffer, 0, recv.Count);
-
-			ConsoleKeyInfo cki;
-
-			switch (rcvd)
+			switch (InputBuffer[0])
 			{
-				case "\e[A":
-					// up arrow
-					cki = new(' ', ConsoleKey.UpArrow, false, false, false);
-					Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
+				case MSG_CTRL:
+					CtrlHandler(ctx.Connection.Id, InputBuffer[1..recv.Count]);
 					break;
 
-				case "\e[B":
-					cki = new(' ', ConsoleKey.DownArrow, false, false, false);
-					Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-					continue;
-
-				case "\e[C":
-					cki = new(' ', ConsoleKey.RightArrow, false, false, false);
-					Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
+				case MSG_TERM:
+					TermHandler(ctx.Connection.Id, InputBuffer[1..recv.Count]);
 					break;
+			}
 
-				case "\e[D":
-					cki = new(' ', ConsoleKey.LeftArrow, false, false, false);
-					Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-					break;
+			void CtrlHandler(string ID, byte[] Payload)
+			{
+				//	var json = Encoding.UTF8.GetString(Payload);
+				//	var obj = JObject.Parse(json);
+				//	
+				//	switch (obj.SelectToken("type").ToString())
+				//	{
+				//		case "beep":
+				//			Console.Beep();
+				//			break;
+				//	}
+			}
 
-				case "\u007f":
-					cki = new(' ', ConsoleKey.Backspace, false, false, false);
-					Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-					break;
+			void TermHandler(string ID, byte[] Payload)
+			{
+				var rcvd = Encoding.UTF8.GetString(Payload);
 
-				case "\r\n":
-				case "\r":
-				case "\n":
-					cki = new(' ', ConsoleKey.Enter, false, false, false);
-					Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-					break;
+				ConsoleKeyInfo cki;
 
-				default:
-					foreach (char c in rcvd)
-					{
-						cki = new ConsoleKeyInfo(c, ConsoleKey.None, false, false, false);
+				switch (rcvd)
+				{
+					case "\e[A":
+						// up arrow
+						cki = new(' ', ConsoleKey.UpArrow, false, false, false);
 						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-					}
-					break;
+						break;
+
+					case "\e[B":
+						cki = new(' ', ConsoleKey.DownArrow, false, false, false);
+						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
+						break;
+
+					case "\e[C":
+						cki = new(' ', ConsoleKey.RightArrow, false, false, false);
+						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
+						break;
+
+					case "\e[D":
+						cki = new(' ', ConsoleKey.LeftArrow, false, false, false);
+						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
+						break;
+
+					case "\u007f":
+						cki = new(' ', ConsoleKey.Backspace, false, false, false);
+						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
+						break;
+
+					case "\r\n":
+					case "\r":
+					case "\n":
+						cki = new(' ', ConsoleKey.Enter, false, false, false);
+						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
+						break;
+
+					default:
+						foreach (char c in rcvd)
+						{
+							cki = new ConsoleKeyInfo(c, ConsoleKey.None, false, false, false);
+							Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
+						}
+						break;
+				}
 			}
 		}
 		while (recv.MessageType != WebSocketMessageType.Close);
@@ -238,8 +271,12 @@ app.Map("/chat-ws", async (HttpContext ctx) =>
 
 		try
 		{
-			var arr = buf.ToArray();
-			await socket.SendAsync(new(arr), WebSocketMessageType.Text, true, CancellationToken.None);
+			// nice and inefficient
+			var arr = new byte[buf.WrittenCount + 1];
+			arr[0] = MSG_TERM;
+			Array.Copy(buf.ToArray(), 0, arr, 1, buf.WrittenCount);
+
+			await socket.SendAsync(new(arr), WebSocketMessageType.Binary, true, CancellationToken.None);
 
 			//Console.WriteLine($"Sent {arr.Length} bytes to {ctx.Connection.Id}");
 		}
@@ -258,6 +295,8 @@ app.Map("/chat-ws", async (HttpContext ctx) =>
 
 	// Cleanup Hv2 instance
 	Globals.Hv2Instances.Remove(ctx.Connection.Id, out _);
+
+	return Results.Ok();
 
 });
 
@@ -299,6 +338,7 @@ public static class Globals
 	public static Task BadAppleLoadTask;
 
 	public static readonly ConcurrentDictionary<string, Hv2App> Hv2Instances = [];
+	public static readonly ConcurrentDictionary<string, ChatUser> ChatUsers = [];
 
 	public static async void PingActive(IPAddress RemoteAddress, IHeaderDictionary Headers)
 	{

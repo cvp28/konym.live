@@ -5,7 +5,7 @@
 }
 
 <div id="active-users"
-     class="flex-horiz flex-align-center flex-justify-center"
+     class="drag-through flex-horiz flex-align-center flex-justify-center"
      
      hx-indicator="this"
      hx-post="/frag/active-users"
@@ -13,8 +13,7 @@
      hx-target="this"
      hx-swap="outerHTML">
 
-    <a id="spinning-globe-link" draggable="false" href="/active-users"><img id="spinning-globe" draggable="false" src="/images/rotating_globe.gif" /></a>
-    <span draggable="false">@TotalVisits @str,<br />@ActiveUsers.Count() online now!</span>
-
+    <a id="spinning-globe-link" class="drag-disable" href="/active-users"><img id="spinning-globe" class="drag-disable" src="/images/rotating_globe.gif" /></a>
+    <span>@TotalVisits @str,<br />@ActiveUsers.Count() online now!</span>
 </div>
 

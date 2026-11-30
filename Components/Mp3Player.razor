@@ -1,7 +1,7 @@
-﻿<div id="media-player" draggable="true" class="site-theme-border flex-vert flex-justify-center nodblclick">
+﻿<div id="media-player" class="draggable site-theme-border flex-vert flex-justify-center nodblclick" hidden>
 	<script src="/js/mp3player.js" defer></script>
 
-	<dialog id="mp-list-modal" class="drag-disable site-theme-border"
+	<dialog id="mp-list-modal" class="site-theme-border"
 		
 		hx-trigger="mp-list-show-event"
 		hx-get="/frag/mp3-list"
@@ -19,16 +19,16 @@
 		This is ugly btw.
 	-->
 
-	<div class="marquee"><span id="media-name" class="marquee-15s">Select a track!</span></div>
-
-	<audio preload="metadata" id="audio-src" />
+	<div class="drag-through marquee"><span id="media-name" class="drag-through marquee-15s">Select a track!</span></div>
 
 	<div id="mp-controls" class="flex-horiz">
 		<button class="mp3-btn" data-action="play"/>
 		<button class="mp3-btn" data-action="random"/>
 		<button class="mp3-btn" data-action="list"/>
-		<input id="volume-slider" data-action="volume" class="drag-disable fill-width" type="range" name="Volume" min="0" max="1" value="0.5" step="0.01" />
+		<button class="mp3-btn" data-action="loop"/>
+		<button class="mp3-btn" data-action="stop"/>
+		<input id="volume-slider" data-action="volume" class="fill-width" type="range" name="Volume" min="0" max="1" value="0.5" step="0.01" />
 	</div>
 
-	<input id="seek-slider" data-action="seek" class="drag-disable fill-width" type="range" name="Seek" min="0" value="1" step="1" />
+	<input id="seek-slider" data-action="seek" class="fill-width" type="range" name="Seek" min="0" value="1" step="1" />
 </div>
