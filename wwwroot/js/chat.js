@@ -2,14 +2,12 @@
 let fit;
 let webgl;
 let canvas;
-let attach;
 let term;
 
 let Terminal;
 let FitAddon;
 let WebglAddon;
 let CanvasAddon;
-let AttachAddon;
 
 const MSG_CTRL = 0x00;
 const MSG_TERM = 0x01;
@@ -28,7 +26,6 @@ async function ConnectToChat() {
 	FitAddon = await import("/frag/xterm-fit-addon");
 	WebglAddon = await import("/frag/xterm-webgl-addon");
 	CanvasAddon = await import("/frag/xterm-canvas-addon");
-	//AttachAddon = await import("/frag/xterm-attach-addon");
 
 	$id("loading-div").style.display = "none";
 
@@ -105,10 +102,11 @@ async function WsOpen(event) {
 
 function WsError(event) {
 	SetTermVisible(false);
-	ws.close(1000, "Chat websocket session error");
+	ws.close(1006, "Chat websocket session error");
 }
 
 function WsClose(event) {
+	console.log("Chat websocket closed:", event.code, event.reason);
 	SetTermVisible(false);
 	Cleanup();
 }
@@ -158,21 +156,18 @@ function SetTermVisible(mode) {
 function Cleanup() {
 	fit?.dispose();
 	webgl?.dispose();
-	attach?.dispose();
 	term?.dispose();
 
 	UnloadXtermStyles();
 
 	fit = null;
 	webgl = null;
-	attach = null;
 	term = null;
 
 	Terminal = null;
 	FitAddon = null;
 	WebglAddon = null;
 	CanvasAddon = null;
-	AttachAddon = null;
 
 	ws = null;
 }

@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.HttpOverrides;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using NUglify.Helpers;
 using Spectre.Console;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -148,36 +149,49 @@ const byte MSG_TERM = 0x01;
 
 app.Map("/chat-ws", async (HttpContext ctx) =>
 {
+	// If not a websocket request OR if user is already connected
 	if (!ctx.WebSockets.IsWebSocketRequest) return Results.BadRequest();
+
+	var TryUser = ctx.TryGetActiveUser();
+	if (TryUser is not null && (!TryUser.Valid || TryUser.HasChatSession)) return Results.BadRequest("User is not valid yet or is already in chat");
 
 	using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
 
 	var hv2 = new Hv2App(120, 30, true);
 
-	hv2.Layers.Add("Main", new BadAppleLayer(hv2, true));
-	hv2.Layers.Add("Chat", new ChatLayer(ctx.Connection.Id, hv2, false));
+	hv2.Layers.Add("Main", new BadAppleLayer(ctx, hv2, true));
+	hv2.Layers.Add("Nickname", new NicknameLayer(ctx, hv2, false));
+	hv2.Layers.Add("Chat", new ChatLayer(ctx, hv2, false));
 	
-	Globals.Hv2Instances[ctx.Connection.Id] = hv2;
+	Globals.ActiveUsers[ctx.Connection.RemoteIpAddress].HasChatSession = true;
+	Globals.ActiveUsers[ctx.Connection.RemoteIpAddress].Hv2Instance = hv2;
+	Globals.ActiveUsers[ctx.Connection.RemoteIpAddress].ChatNickname = string.Empty;
 
 	var InputTaskCanceller = new CancellationTokenSource();
 
 	// Input from client task
 	var InputTask = Task.Run(async delegate
 	{
+		// This is bound to break eventually 🫠
 		byte[] InputBuffer = new byte[1024];
-		WebSocketReceiveResult recv;
 
-		do
+		while (socket.State == WebSocketState.Open)
 		{
+			WebSocketReceiveResult recv;
+
 			try
 			{
 				recv = await socket.ReceiveAsync(new(InputBuffer), InputTaskCanceller.Token);
 
 				if (recv.MessageType == WebSocketMessageType.Close)
+				{
+					hv2.SignalExit();
 					return;
+				}
 			}
 			catch (OperationCanceledException)
 			{
+				hv2.SignalExit();
 				return;
 			}
 
@@ -209,66 +223,37 @@ app.Map("/chat-ws", async (HttpContext ctx) =>
 			{
 				var rcvd = Encoding.UTF8.GetString(Payload);
 
-				ConsoleKeyInfo cki;
-
-				switch (rcvd)
+				ConsoleKeyInfo cki = rcvd switch
 				{
-					case "\e[A":
-						// up arrow
-						cki = new(' ', ConsoleKey.UpArrow, false, false, false);
-						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-						break;
+					"\e[A" => new(' ', ConsoleKey.UpArrow, false, false, false),
+					"\e[B" => new(' ', ConsoleKey.DownArrow, false, false, false),
+					"\e[C" => new(' ', ConsoleKey.RightArrow, false, false, false),
+					"\e[D" => new(' ', ConsoleKey.LeftArrow, false, false, false),
+					"\u007f" => new(' ', ConsoleKey.Backspace, false, false, false),
 
-					case "\e[B":
-						cki = new(' ', ConsoleKey.DownArrow, false, false, false);
-						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-						break;
+					"\r" or
+					"\n" or
+					"\r\n" => new(' ', ConsoleKey.Enter, false, false, false),
 
-					case "\e[C":
-						cki = new(' ', ConsoleKey.RightArrow, false, false, false);
-						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-						break;
+					_ => default
+				};
 
-					case "\e[D":
-						cki = new(' ', ConsoleKey.LeftArrow, false, false, false);
-						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-						break;
-
-					case "\u007f":
-						cki = new(' ', ConsoleKey.Backspace, false, false, false);
-						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-						break;
-
-					case "\r\n":
-					case "\r":
-					case "\n":
-						cki = new(' ', ConsoleKey.Enter, false, false, false);
-						Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-						break;
-
-					default:
-						foreach (char c in rcvd)
-						{
-							cki = new ConsoleKeyInfo(c, ConsoleKey.None, false, false, false);
-							Globals.Hv2Instances[ctx.Connection.Id].InputBuffer.Enqueue(cki);
-						}
-						break;
+				if (cki == default)
+				{
+					foreach (char c in rcvd)
+						hv2.InputBuffer.Enqueue(new(c, ConsoleKey.None, false, false, false));
+				}
+				else
+				{
+					hv2.InputBuffer.Enqueue(cki);
 				}
 			}
 		}
-		while (recv.MessageType != WebSocketMessageType.Close);
 	});
 
 	// Output to client task
 	hv2.OnRendererOutput = async delegate (Utf8StringBuffer buf)
 	{
-		if (socket.State != WebSocketState.Open)
-		{
-			//Console.WriteLine($"{ctx.Connection.Id} renderer running even though connection is closed, signalling exit...");
-			Globals.Hv2Instances[ctx.Connection.Id].SignalExit();
-			return;
-		}
-
 		try
 		{
 			// nice and inefficient
@@ -277,24 +262,28 @@ app.Map("/chat-ws", async (HttpContext ctx) =>
 			Array.Copy(buf.ToArray(), 0, arr, 1, buf.WrittenCount);
 
 			await socket.SendAsync(new(arr), WebSocketMessageType.Binary, true, CancellationToken.None);
-
-			//Console.WriteLine($"Sent {arr.Length} bytes to {ctx.Connection.Id}");
 		}
 		catch (Exception)
 		{
-			//Console.WriteLine("Error writing to client {0}: {1}", ctx.Connection.Id, ex.Message);
-			Globals.Hv2Instances[ctx.Connection.Id].SignalExit();
+			hv2.SignalExit();
+			return;
 		}
 	};
 
+	// Run Hv2 synchronously
 	hv2.Run();
+
+	// Cleanup socket
+	await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Hv2 instance exited", CancellationToken.None);
 
 	// Cleanup input task
 	InputTaskCanceller.Cancel();
 	await InputTask;
 
 	// Cleanup Hv2 instance
-	Globals.Hv2Instances.Remove(ctx.Connection.Id, out _);
+	Globals.ActiveUsers[ctx.Connection.RemoteIpAddress].Hv2Instance = null;
+	Globals.ActiveUsers[ctx.Connection.RemoteIpAddress].HasChatSession = false;
+	Globals.ActiveUsers[ctx.Connection.RemoteIpAddress].ChatNickname = string.Empty;
 
 	return Results.Ok();
 
@@ -337,8 +326,7 @@ public static class Globals
 	public static string[] BadAppleFrames;
 	public static Task BadAppleLoadTask;
 
-	public static readonly ConcurrentDictionary<string, Hv2App> Hv2Instances = [];
-	public static readonly ConcurrentDictionary<string, ChatUser> ChatUsers = [];
+	public static User TryGetActiveUser(this HttpContext ctx) => ActiveUsers.TryGetValue(ctx.Connection.RemoteIpAddress, out var User) ? User : null;
 
 	public static async void PingActive(IPAddress RemoteAddress, IHeaderDictionary Headers)
 	{
@@ -438,6 +426,10 @@ public class User
 	public string Where;
 	public DateTime LastPing;
 	public bool Valid;
+
+	public bool HasChatSession;
+	public Hv2App Hv2Instance;
+	public string ChatNickname;
 
 	public bool Active => Valid && (DateTime.Now - LastPing).TotalSeconds < 30;
 }

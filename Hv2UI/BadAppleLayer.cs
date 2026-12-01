@@ -7,7 +7,7 @@ internal class BadAppleLayer : Layer
 {
 	[Widget] DrawTool dtBadApple;
 
-	public BadAppleLayer(Hv2App Instance, bool Active) : base(Instance, Active)
+	public BadAppleLayer(HttpContext Context, Hv2App Instance, bool Active) : base(Instance, Active)
 	{
 		dtBadApple = new(BadAppleRender);
 
@@ -16,7 +16,9 @@ internal class BadAppleLayer : Layer
 		KeyActions.Add((ConsoleKey.Enter, ConsoleModifiers.None), cki =>
 		{
 			this.Active = false;
-			Instance.Layers["Chat"].Active = true;
+
+			var TryUser = Context.TryGetActiveUser();
+			Instance.Layers[TryUser.ChatNickname == string.Empty ? "Nickname" : "Chat"].Active = true;
 		});
 	}
 

@@ -11,12 +11,16 @@
 		<span id="navbar-header">konym.live</span>
 	</a>
 
-    <div id="navlist">
+    <div id="navlist" class="flex-vert">
 		<a class="navlink" href="/">Home</a>
 		<a class="navlink" href="/about">About</a>
 		<a class="navlink" href="/zones">Zones</a>
-        <a class="navlink" href="/i-made-this">I Made This</a>
+		<!--<a class="navlink" href="/i-made-this">I Made This</a>-->
         <a class="navlink" href="/shadez-2-full">Shadez 2</a>
+		<div class="flex-horiz fill-width" style="gap: 5px; justify-content: space-between;">
+			<button class="navlink" onclick="Toggle($id('media-player'));">Mp3 Player</button>
+			<button class="navlink" onclick="Toggle($id('chat-badge'));">Chat Room</button>
+		</div>
     </div>
 
 	<a id="button-image" title="Click to copy html">

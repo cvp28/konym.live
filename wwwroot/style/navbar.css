@@ -26,6 +26,7 @@
 
 #navlist {
 	width: stretch;
+	gap: 5px;
 }
 
 .navlink {
@@ -38,7 +39,6 @@
 	font-weight: bold;
 	text-decoration: none;
 	padding: 5px;
-	margin: 5px 0px;
 	display: block;
 }
 

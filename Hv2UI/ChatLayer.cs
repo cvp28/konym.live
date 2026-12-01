@@ -2,8 +2,8 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 
-using Hv2UI;
 using CosmoSlim;
+using Hv2UI;
 
 namespace konym.live.textmode.UI;
 
@@ -13,24 +13,16 @@ internal class ChatLayer : Layer
 	[Widget] public InputField ifMsg;
 	[Widget] public TextBox tbChat, tbActiveUsers;
 
-	public static ConcurrentDictionary<string, ChatUser> Users;
-
-	private string ID;
-
 	private static readonly string[] PromptMessages = ["Start talkin'!", "Introduce yourself!", "Say hi!", "Speak up!", "We don't bite :p", "Care to share?", "Let us know what you think!"];
 
-	public ChatLayer(string ID, Hv2App Instance, bool Active) : base(Instance, Active)
-	{
-		this.ID = ID;
+	private User ThisUser;
 
-		dtOutput = new(OnCustomRender)
-		{
-			//Visible = false
-		};
+	public ChatLayer(HttpContext Context, Hv2App Instance, bool Active) : base(Instance, Active)
+	{
+		dtOutput = new(OnCustomRender);
 
 		ifMsg = new()
 		{
-			//Visible = false,
 			EmptyMessage = PromptMessages[Random.Shared.Next(PromptMessages.Length)],
 
 			X = 2,
@@ -45,15 +37,16 @@ internal class ChatLayer : Layer
 
 		tbChat = new(0, 4, 88, 24)
 		{
-			//Visible = false,
 			ScrollbarVisible = false
 		};
 
 		tbActiveUsers = new(90, 4, 28, 24)
 		{
-			//Visible = false,
 			ScrollbarVisible = false
 		};
+
+		ThisUser = Context.TryGetActiveUser();
+		State["ChatUsers"] = Globals.ActiveUsers.Values.Where(user => user.HasChatSession);
 
 		AddWidgetsInternal();
 	}
@@ -76,15 +69,15 @@ internal class ChatLayer : Layer
 			case "/cya":
 			case "/goodbye":
 			case "/farewell":
-				DoChatMessage("System", $"{ID} has left the server", Color24.Green, Color24.Yellow);
+				DoChatMessage("System", $"{ThisUser.ChatNickname} has left the server", Color24.Green, Color24.Yellow);
 				Instance.SignalExit();
 				break;
 
 			case "/badapple":
-				DoChatMessage("System", $"{ID} is re-watching bad apple", Color24.Green, Color24.White);
+				DoChatMessage("System", $"{ThisUser.ChatNickname} is re-watching bad apple", Color24.Green, Color24.White);
 
 				Instance.Layers["Chat"].Active = false;
-				Instance.Layers["Main"] = new BadAppleLayer(Instance, true);
+				Instance.Layers["Main"] = new BadAppleLayer(State["Context"], Instance, true);
 				break;
 
 			case "/clear":
@@ -118,7 +111,7 @@ internal class ChatLayer : Layer
 				break;
 
 			case "/whoami":
-				tbChat.WriteLine($"You are {ID}", Color24.Green, Color24.Black);
+				tbChat.WriteLine($"You are {ThisUser.ChatNickname}", Color24.Green, Color24.Black);
 				break;
 
 			case "/kick":
@@ -128,12 +121,14 @@ internal class ChatLayer : Layer
 					break;
 				}
 
-				string User = Elements[1];
+				string Nickname = Elements[1];
 				string Pass = Elements[2];
 
-				if (!Globals.Hv2Instances.ContainsKey(User))
+				var TryUser = Globals.ActiveUsers.Values.FirstOrDefault(user => user.ChatNickname == Nickname);
+
+				if (TryUser is null)
 				{
-					tbChat.WriteLine($"User not found: {User}", Color24.Red, Color24.Black);
+					tbChat.WriteLine($"User not found: {Nickname}", Color24.Red, Color24.Black);
 					break;
 				}
 
@@ -146,41 +141,41 @@ internal class ChatLayer : Layer
 					break;
 				}
 
-				Globals.Hv2Instances[User].SignalExit();
-				Globals.Hv2Instances.Remove(User, out _);
-
-				DoChatMessage("System", $"{User} was kicked", Color24.Green, Color24.Yellow);
+				TryUser.Hv2Instance.SignalExit();
+				DoChatMessage("System", $"{Nickname} was kicked", Color24.Green, Color24.Yellow);
 				break;
 
 			default:
-				DoChatMessage(ID, Input, Color24.Yellow, Color24.White);
+				DoChatMessage(ThisUser.ChatNickname, Input, Color24.Yellow, Color24.White);
 				break;
 		}
 	}
 
 	private void OnCustomRender(Renderer r)
 	{
-		int random = Random.Shared.Next();
-
 		r.WriteAt(2, 1, "Welcome to the anonymous chat! Please enter a message. Or don't. I don't really care what you do.");
 
 		tbActiveUsers.Clear();
 
-		foreach (var inst in Globals.Hv2Instances)
+		var ChatUsers = Globals.ActiveUsers.Values.Where(user => user.HasChatSession);
+
+		foreach (var inst in ChatUsers)
 		{
-			tbActiveUsers.Write($"{inst.Key} ", Color24.Yellow, Color24.Black);
-			tbActiveUsers.Write($"{(inst.Value.Layers["Main"].Active ? $"in BadApple" : $"in Chat ")}", Color24.Green, Color24.Black);
-			tbActiveUsers.WriteLine(inst.Value == Instance ? "(you)" : "");
+			tbActiveUsers.Write($"{inst.ChatNickname} ", Color24.Yellow, Color24.Black);
+			tbActiveUsers.Write($"{(inst.Hv2Instance.Layers["Main"].Active ? $"in BadApple" : $"in Chat ")}", Color24.Green, Color24.Black);
+			tbActiveUsers.WriteLine(inst.Hv2Instance == Instance ? "(you)" : "");
 		}
 	}
 
 	[MethodImpl(MethodImplOptions.Synchronized)]
 	public static void DoChatMessage(string From, string Message, Color24 FromFG, Color24 MessageFG)
 	{
-		foreach (var kvp in Globals.Hv2Instances)
+		var ChatUsers = Globals.ActiveUsers.Values.Where(user => user.HasChatSession);
+
+		foreach (var User in ChatUsers)
 		{
-			(kvp.Value.Layers["Chat"] as ChatLayer).tbChat.Write($"{From}", FromFG, Color24.Black);
-			(kvp.Value.Layers["Chat"] as ChatLayer).tbChat.WriteLine($": {Message}", MessageFG, Color24.Black);
+			(User.Hv2Instance.Layers["Chat"] as ChatLayer).tbChat.Write($"{From}", FromFG, Color24.Black);
+			(User.Hv2Instance.Layers["Chat"] as ChatLayer).tbChat.WriteLine($": {Message}", MessageFG, Color24.Black);
 		}
 	}
 
@@ -189,16 +184,4 @@ internal class ChatLayer : Layer
 		base.OnShow();
 		Instance.FocusedWidget = ifMsg;
 	}
-}
-
-public class ChatUser
-{
-	public Hv2App Hv2Instance;
-
-	public string IP;
-
-	public string Nickname;
-	public string Room;
-
-	public bool IsAdmin;
 }
